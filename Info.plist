@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleName</key>
+    <string>Whispy</string>
+    <key>CFBundleDisplayName</key>
+    <string>Whispy</string>
+    <key>CFBundleIdentifier</key>
+    <string>com.stefanoswald.whispy</string>
+    <key>CFBundleVersion</key>
+    <string>1.0</string>
+    <key>CFBundleShortVersionString</key>
+    <string>1.0</string>
+    <key>CFBundleExecutable</key>
+    <string>Whispy</string>
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
+    <key>LSMinimumSystemVersion</key>
+    <string>26.0</string>
+    <key>LSUIElement</key>
+    <true/>
+    <key>NSMicrophoneUsageDescription</key>
+    <string>Whispy records your voice while you hold the dictation hotkey so it can transcribe it into text.</string>
+    <key>NSSpeechRecognitionUsageDescription</key>
+    <string>Whispy transcribes your speech entirely on this Mac.</string>
+    <key>NSAppleEventsUsageDescription</key>
+    <string>Whispy inserts your dictated text into the app you are using.</string>
+</dict>
+</plist>
