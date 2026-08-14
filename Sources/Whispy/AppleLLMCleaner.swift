@@ -21,12 +21,38 @@ final class AppleLLMCleaner {
         }
     }
 
-    /// Rewrites `text` per the mode prompt. Throws on failure or nonsense
-    /// output so the caller can fall back to the rules result.
+    /// Rewrites `text` per the mode prompt. Long texts are cleaned in
+    /// sentence-sized chunks (the small on-device model degrades badly on long
+    /// inputs); a chunk whose rewrite fails validation keeps its original
+    /// (rule-cleaned) text, so one bad chunk never ruins the dictation.
     func clean(_ text: String,
                modePrompt: String,
                vocabulary: [String],
                extraInstruction: String?) async throws -> String {
+        // Only mention vocabulary terms that actually occur in this dictation —
+        // a long irrelevant list invites the model to echo it back.
+        let relevantVocab = Self.relevantTerms(vocabulary, in: text)
+        let chunks = Self.chunk(text, maxWords: 160)
+
+        var pieces: [String] = []
+        for piece in chunks {
+            do {
+                let rewritten = try await cleanChunk(piece,
+                                                    modePrompt: modePrompt,
+                                                    vocabulary: relevantVocab,
+                                                    extraInstruction: extraInstruction)
+                pieces.append(rewritten)
+            } catch {
+                pieces.append(piece.trimmingCharacters(in: .whitespacesAndNewlines))
+            }
+        }
+        return pieces.joined(separator: chunks.count > 1 ? "\n\n" : "")
+    }
+
+    private func cleanChunk(_ text: String,
+                            modePrompt: String,
+                            vocabulary: [String],
+                            extraInstruction: String?) async throws -> String {
         var instructions = """
         You are a dictation cleanup engine inside a voice-to-text app. You are NOT a chat \
         assistant. The transcript you receive is the user's spoken words, meant to be typed \
@@ -79,7 +105,79 @@ final class AppleLLMCleaner {
         guard !Self.looksLikeChatReply(output, input: text) else {
             throw WhispyError(message: "LLM replied conversationally; using rules result.")
         }
+        // Reject rewrites that share too little wording with the input —
+        // catches the model echoing its instructions/vocabulary list back.
+        guard Self.plausibleRewrite(output, of: text) else {
+            throw WhispyError(message: "LLM output diverged from transcript; using rules result.")
+        }
+        // Reject implausible truncation (unless a shortening was requested).
+        let shorteningRequested = extraInstruction?.lowercased().contains("shorter") ?? false
+        if !shorteningRequested, text.count > 200, output.count < text.count / 6 {
+            throw WhispyError(message: "LLM output implausibly short; using rules result.")
+        }
         return output
+    }
+
+    // MARK: - Chunking & validation helpers
+
+    /// Splits text into chunks of whole sentences, each at most ~maxWords.
+    private static func chunk(_ text: String, maxWords: Int) -> [String] {
+        var sentences: [String] = []
+        var current = ""
+        for ch in text {
+            current.append(ch)
+            if ".!?\n".contains(ch) {
+                sentences.append(current)
+                current = ""
+            }
+        }
+        if !current.isEmpty { sentences.append(current) }
+
+        var chunks: [String] = []
+        var buffer = ""
+        var count = 0
+        for sentence in sentences {
+            let w = sentence.split(separator: " ").count
+            if count + w > maxWords, !buffer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                chunks.append(buffer.trimmingCharacters(in: .whitespacesAndNewlines))
+                buffer = ""
+                count = 0
+            }
+            buffer += sentence
+            count += w
+        }
+        let rest = buffer.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !rest.isEmpty { chunks.append(rest) }
+        return chunks.isEmpty ? [text] : chunks
+    }
+
+    private static func squash(_ s: String) -> String {
+        s.lowercased().filter { $0.isLetter || $0.isNumber }
+    }
+
+    /// Vocabulary terms whose (space/hyphen/case-insensitive) letters occur in the text.
+    static func relevantTerms(_ vocabulary: [String], in text: String) -> [String] {
+        let hay = squash(text)
+        return vocabulary.filter { term in
+            let needle = squash(term)
+            return !needle.isEmpty && hay.contains(needle)
+        }
+    }
+
+    private static func tokens(_ s: String) -> [String] {
+        s.lowercased()
+            .components(separatedBy: CharacterSet.alphanumerics.inverted)
+            .filter { !$0.isEmpty }
+    }
+
+    /// A faithful rewrite reuses most of the speaker's content words. If it
+    /// doesn't, the model hallucinated (echoed instructions, invented text).
+    private static func plausibleRewrite(_ output: String, of input: String) -> Bool {
+        let inputWords = Set(tokens(input))
+        let outputWords = tokens(output)
+        guard !outputWords.isEmpty else { return false }
+        let shared = outputWords.filter { inputWords.contains($0) || $0.count <= 3 }.count
+        return Double(shared) / Double(outputWords.count) >= 0.4
     }
 
     /// Strips a leaked "TRANSCRIPT:" label or full-reply quotation marks.

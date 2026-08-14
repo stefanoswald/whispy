@@ -6,7 +6,10 @@ import CryptoKit
 /// history on disk.
 enum Keychain {
     private static let service = "com.stefanoswald.whispy"
-    private static let account = "history-encryption-key"
+    // v2: the v1 item was created by an ad-hoc-signed build, so properly
+    // signed builds triggered keychain password prompts on every launch.
+    // A fresh item created by the stable-signed app is silently readable.
+    private static let account = "history-encryption-key-v2"
 
     static func historyKey() -> SymmetricKey {
         if let existing = readKeyData() {

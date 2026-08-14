@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import AVFoundation
 import Combine
+import ServiceManagement
 
 extension Notification.Name {
     static let whispyBeginHotkeyCapture = Notification.Name("WhispyBeginHotkeyCapture")
@@ -40,6 +41,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         observeSettings()
         observeHotkeyCapture()
         lastEngineKey = engineKey(from: settings.s)
+
+        // Re-register the login item on every launch: rebuilds/moves can
+        // silently invalidate a previous registration.
+        if settings.s.launchAtLogin, SMAppService.mainApp.status != .enabled {
+            try? SMAppService.mainApp.register()
+        }
     }
 
     // MARK: - Permissions
