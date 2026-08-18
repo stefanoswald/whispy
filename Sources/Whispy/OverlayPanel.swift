@@ -104,21 +104,25 @@ final class OverlayController: ObservableObject {
     }
 }
 
+private final class PulseModel: ObservableObject {
+    @Published var on = false
+}
+
 private struct OverlayView: View {
     @ObservedObject var controller: OverlayController
-    @State private var pulsing = false
+    @StateObject private var pulse = PulseModel()
 
     var body: some View {
         HStack(spacing: 8) {
             if controller.state != .hidden {
                 Image(systemName: controller.state.symbol)
                     .foregroundStyle(controller.state.isRecording ? .red : .white)
-                    .scaleEffect(controller.state.isRecording && pulsing ? 1.2 : 1.0)
+                    .scaleEffect(controller.state.isRecording && pulse.on ? 1.2 : 1.0)
                     .animation(
                         controller.state.isRecording
                             ? .easeInOut(duration: 0.6).repeatForever(autoreverses: true)
                             : .default,
-                        value: pulsing
+                        value: pulse.on
                     )
                 Text(controller.state.label)
                     .font(.system(size: 13, weight: .medium))
@@ -132,6 +136,6 @@ private struct OverlayView: View {
             Capsule().fill(Color.black.opacity(0.78))
         )
         .frame(maxWidth: 220)
-        .onAppear { pulsing = true }
+        .onAppear { pulse.on = true }
     }
 }

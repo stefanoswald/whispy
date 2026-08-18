@@ -24,12 +24,28 @@ struct SettingsView: View {
     }
 }
 
+// MARK: - Tab view models
+// Plain ObservableObjects instead of @State: the standalone Command Line
+// Tools lack the SwiftUIMacros plugin the newer SDK's @State macro needs.
+
+private final class GeneralTabModel: ObservableObject {
+    @Published var devices: [AudioInputDevice] = []
+}
+
+private final class CleanupTabModel: ObservableObject {
+    @Published var selectedMode: WritingMode = .clean
+}
+
+private final class VocabularyTabModel: ObservableObject {
+    @Published var newTerm = ""
+}
+
 // MARK: - General
 
 private struct GeneralTab: View {
     @EnvironmentObject var settings: SettingsStore
     @EnvironmentObject var pipeline: PipelineController
-    @State private var devices: [AudioInputDevice] = []
+    @StateObject private var model = GeneralTabModel()
 
     var body: some View {
         Form {
@@ -53,7 +69,7 @@ private struct GeneralTab: View {
                 }
                 Picker("Microphone", selection: $settings.s.micDeviceUID) {
                     Text("System default").tag(nil as String?)
-                    ForEach(devices) { device in
+                    ForEach(model.devices) { device in
                         Text(device.name).tag(device.uid as String?)
                     }
                 }
@@ -71,7 +87,7 @@ private struct GeneralTab: View {
             }
         }
         .formStyle(.grouped)
-        .onAppear { devices = AudioDevices.inputDevices() }
+        .onAppear { model.devices = AudioDevices.inputDevices() }
     }
 
     private var launchAtLoginBinding: Binding<Bool> {
@@ -136,7 +152,7 @@ private struct TranscriptionTab: View {
 
 private struct CleanupTab: View {
     @EnvironmentObject var settings: SettingsStore
-    @State private var selectedMode: WritingMode = .clean
+    @StateObject private var model = CleanupTabModel()
 
     var body: some View {
         Form {
@@ -161,7 +177,7 @@ private struct CleanupTab: View {
             }
 
             Section("Mode prompts (used by the on-device model)") {
-                Picker("Mode", selection: $selectedMode) {
+                Picker("Mode", selection: $model.selectedMode) {
                     ForEach(WritingMode.allCases.filter { $0.usesLLM }) { mode in
                         Text(mode.displayName).tag(mode)
                     }
@@ -170,16 +186,16 @@ private struct CleanupTab: View {
                     .font(.system(.caption, design: .monospaced))
                     .frame(minHeight: 130)
                 HStack {
-                    if settings.s.modePrompts[selectedMode.rawValue] != nil {
+                    if settings.s.modePrompts[model.selectedMode.rawValue] != nil {
                         Text("Customized").font(.caption).foregroundStyle(.blue)
                     } else {
                         Text("Default prompt").font(.caption).foregroundStyle(.secondary)
                     }
                     Spacer()
                     Button("Reset to default") {
-                        settings.s.modePrompts.removeValue(forKey: selectedMode.rawValue)
+                        settings.s.modePrompts.removeValue(forKey: model.selectedMode.rawValue)
                     }
-                    .disabled(settings.s.modePrompts[selectedMode.rawValue] == nil)
+                    .disabled(settings.s.modePrompts[model.selectedMode.rawValue] == nil)
                 }
             }
         }
@@ -188,8 +204,8 @@ private struct CleanupTab: View {
 
     private var promptBinding: Binding<String> {
         Binding(
-            get: { settings.s.modePrompts[selectedMode.rawValue] ?? selectedMode.defaultPrompt },
-            set: { settings.s.modePrompts[selectedMode.rawValue] = $0 }
+            get: { settings.s.modePrompts[model.selectedMode.rawValue] ?? model.selectedMode.defaultPrompt },
+            set: { settings.s.modePrompts[model.selectedMode.rawValue] = $0 }
         )
     }
 }
@@ -198,7 +214,7 @@ private struct CleanupTab: View {
 
 private struct VocabularyTab: View {
     @EnvironmentObject var settings: SettingsStore
-    @State private var newTerm = ""
+    @StateObject private var model = VocabularyTabModel()
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -207,10 +223,10 @@ private struct VocabularyTab: View {
                 .foregroundStyle(.secondary)
 
             HStack {
-                TextField("Add a word or phrase…", text: $newTerm)
+                TextField("Add a word or phrase…", text: $model.newTerm)
                     .onSubmit(addTerm)
                 Button("Add", action: addTerm)
-                    .disabled(newTerm.trimmingCharacters(in: .whitespaces).isEmpty)
+                    .disabled(model.newTerm.trimmingCharacters(in: .whitespaces).isEmpty)
             }
 
             List {
@@ -239,10 +255,10 @@ private struct VocabularyTab: View {
     }
 
     private func addTerm() {
-        let term = newTerm.trimmingCharacters(in: .whitespaces)
+        let term = model.newTerm.trimmingCharacters(in: .whitespaces)
         guard !term.isEmpty, !settings.s.vocabulary.contains(term) else { return }
         settings.s.vocabulary.insert(term, at: 0)
-        newTerm = ""
+        model.newTerm = ""
     }
 }
 

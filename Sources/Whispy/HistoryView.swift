@@ -1,23 +1,29 @@
 import SwiftUI
 import AppKit
 
+/// Plain ObservableObject instead of @State: the standalone Command Line
+/// Tools lack the SwiftUIMacros plugin the newer SDK's @State macro needs.
+final class HistoryViewModel: ObservableObject {
+    @Published var query = ""
+    @Published var recleaningID: UUID?
+}
+
 struct HistoryView: View {
     @EnvironmentObject var historyStore: HistoryStore
     @EnvironmentObject var pipeline: PipelineController
     @EnvironmentObject var settings: SettingsStore
 
-    @State private var query = ""
-    @State private var recleaningID: UUID?
+    @StateObject private var model = HistoryViewModel()
 
     private var results: [HistoryEntry] {
-        historyStore.search(query)
+        historyStore.search(model.query)
     }
 
     var body: some View {
         VStack(spacing: 0) {
             HStack {
                 Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                TextField("Search dictations…", text: $query)
+                TextField("Search dictations…", text: $model.query)
                     .textFieldStyle(.plain)
             }
             .padding(10)
@@ -29,12 +35,12 @@ struct HistoryView: View {
 
             if results.isEmpty {
                 Spacer()
-                Text(query.isEmpty ? "No dictations yet." : "No matches.")
+                Text(model.query.isEmpty ? "No dictations yet." : "No matches.")
                     .foregroundStyle(.secondary)
                 Spacer()
             } else {
                 List(results) { entry in
-                    EntryRow(entry: entry, recleaningID: $recleaningID)
+                    EntryRow(entry: entry, model: model)
                         .environmentObject(historyStore)
                         .environmentObject(pipeline)
                 }
@@ -56,7 +62,7 @@ struct HistoryView: View {
 
 private struct EntryRow: View {
     let entry: HistoryEntry
-    @Binding var recleaningID: UUID?
+    @ObservedObject var model: HistoryViewModel
     @EnvironmentObject var historyStore: HistoryStore
     @EnvironmentObject var pipeline: PipelineController
 
@@ -72,7 +78,7 @@ private struct EntryRow: View {
                     Text(app)
                 }
                 Spacer()
-                if recleaningID == entry.id {
+                if model.recleaningID == entry.id {
                     ProgressView().controlSize(.small)
                 }
             }
@@ -112,11 +118,11 @@ private struct EntryRow: View {
     }
 
     private func reclean(as mode: WritingMode) {
-        recleaningID = entry.id
+        model.recleaningID = entry.id
         Task {
             let newText = await pipeline.reclean(entry: entry, as: mode)
             await MainActor.run {
-                recleaningID = nil
+                model.recleaningID = nil
                 let newEntry = HistoryEntry(rawText: entry.rawText, cleanedText: newText,
                                             mode: mode, appName: entry.appName)
                 historyStore.add(newEntry, limit: pipeline.settings.s.historyLimit)
