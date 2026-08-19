@@ -17,6 +17,7 @@ final class HotkeyManager {
 
     private var monitors: [Any] = []
     private var isEngaged = false
+    private var pressedMouseButtons: UInt64 = 0
 
     init(hotkey: Hotkey) {
         self.hotkey = hotkey
@@ -24,7 +25,7 @@ final class HotkeyManager {
 
     func start() {
         stop()
-        let mask: NSEvent.EventTypeMask = [.flagsChanged, .keyDown, .keyUp]
+        let mask: NSEvent.EventTypeMask = [.flagsChanged, .keyDown, .keyUp, .otherMouseDown, .otherMouseUp]
         if let global = NSEvent.addGlobalMonitorForEvents(matching: mask, handler: { [weak self] event in
             self?.handle(event)
         }) {
@@ -42,6 +43,7 @@ final class HotkeyManager {
         for m in monitors { NSEvent.removeMonitor(m) }
         monitors.removeAll()
         isEngaged = false
+        pressedMouseButtons = 0
     }
 
     private func handle(_ event: NSEvent) {
@@ -62,6 +64,15 @@ final class HotkeyManager {
             } else {
                 transition(to: false)
             }
+        case .mouseButtons:
+            guard event.type == .otherMouseDown || event.type == .otherMouseUp else { return }
+            let bit: UInt64 = 1 << UInt64(min(max(event.buttonNumber, 0), 63))
+            if event.type == .otherMouseDown {
+                pressedMouseButtons |= bit
+            } else {
+                pressedMouseButtons &= ~bit
+            }
+            transition(to: (pressedMouseButtons & hotkey.mouseButtonMask) == hotkey.mouseButtonMask)
         }
     }
 

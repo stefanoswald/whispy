@@ -17,7 +17,7 @@ struct HotkeyRecorderView: View {
                 .padding(.vertical, 5)
                 .background(RoundedRectangle(cornerRadius: 6).fill(Color.secondary.opacity(0.15)))
 
-            Button(recorder.isCapturing ? "Press keys… (Esc to cancel)" : "Change…") {
+            Button(recorder.isCapturing ? "Press keys or mouse buttons… (Esc to cancel)" : "Change…") {
                 if recorder.isCapturing {
                     recorder.cancel()
                 } else {
@@ -34,8 +34,10 @@ struct HotkeyRecorderView: View {
 final class HotkeyRecorder: ObservableObject {
     @Published var isCapturing = false
 
-    private var monitor: Any?
+    private var monitors: [Any] = []
     private var accumulatedBits: UInt64 = 0
+    private var accumulatedMouse: UInt64 = 0
+    private var pressedMouse: UInt64 = 0
     private var completion: ((Hotkey) -> Void)?
 
     private static let allDeviceBits: UInt64 =
@@ -48,40 +50,68 @@ final class HotkeyRecorder: ObservableObject {
         cancel()
         self.completion = completion
         accumulatedBits = 0
+        accumulatedMouse = 0
+        pressedMouse = 0
         isCapturing = true
         NotificationCenter.default.post(name: .whispyBeginHotkeyCapture, object: nil)
 
-        monitor = NSEvent.addLocalMonitorForEvents(matching: [.flagsChanged, .keyDown]) { [weak self] event in
-            guard let self else { return event }
-            switch event.type {
-            case .keyDown:
-                if event.keyCode == 53 { // Escape cancels
-                    self.cancel()
-                    return nil
-                }
-                let standard = UInt64(event.modifierFlags.intersection([.command, .option, .control, .shift]).rawValue)
-                var name = ""
-                if standard & UInt64(NSEvent.ModifierFlags.control.rawValue) != 0 { name += "⌃" }
-                if standard & UInt64(NSEvent.ModifierFlags.option.rawValue) != 0 { name += "⌥" }
-                if standard & UInt64(NSEvent.ModifierFlags.shift.rawValue) != 0 { name += "⇧" }
-                if standard & UInt64(NSEvent.ModifierFlags.command.rawValue) != 0 { name += "⌘" }
-                name += KeyNames.name(for: event.keyCode)
-                self.finish(Hotkey(kind: .key, keyCode: event.keyCode,
-                                   requiredFlags: standard, displayName: name))
-                return nil
-            case .flagsChanged:
-                let bits = UInt64(event.modifierFlags.rawValue) & Self.allDeviceBits
-                self.accumulatedBits |= bits
-                // All modifiers released after something was pressed -> commit chord.
-                if bits == 0 && self.accumulatedBits != 0 {
-                    let chord = self.accumulatedBits
-                    self.finish(Hotkey(kind: .modifiers, modifierBits: chord,
-                                       displayName: Hotkey.name(forModifierBits: chord)))
-                }
-                return nil
-            default:
-                return event
+        let mask: NSEvent.EventTypeMask = [.flagsChanged, .keyDown, .otherMouseDown, .otherMouseUp]
+        // Local monitor: events routed to Whispy's own windows (swallowed).
+        if let local = NSEvent.addLocalMonitorForEvents(matching: mask, handler: { [weak self] event in
+            self?.handle(event)
+            return nil
+        }) {
+            monitors.append(local)
+        }
+        // Global monitor: mouse buttons register even when the cursor is over
+        // another app — you shouldn't have to aim at the settings window.
+        if let global = NSEvent.addGlobalMonitorForEvents(matching: [.flagsChanged, .otherMouseDown, .otherMouseUp], handler: { [weak self] event in
+            self?.handle(event)
+        }) {
+            monitors.append(global)
+        }
+    }
+
+    private func handle(_ event: NSEvent) {
+        switch event.type {
+        case .keyDown:
+            if event.keyCode == 53 { // Escape cancels
+                cancel()
+                return
             }
+            let standard = UInt64(event.modifierFlags.intersection([.command, .option, .control, .shift]).rawValue)
+            var name = ""
+            if standard & UInt64(NSEvent.ModifierFlags.control.rawValue) != 0 { name += "⌃" }
+            if standard & UInt64(NSEvent.ModifierFlags.option.rawValue) != 0 { name += "⌥" }
+            if standard & UInt64(NSEvent.ModifierFlags.shift.rawValue) != 0 { name += "⇧" }
+            if standard & UInt64(NSEvent.ModifierFlags.command.rawValue) != 0 { name += "⌘" }
+            name += KeyNames.name(for: event.keyCode)
+            finish(Hotkey(kind: .key, keyCode: event.keyCode,
+                          requiredFlags: standard, displayName: name))
+        case .flagsChanged:
+            let bits = UInt64(event.modifierFlags.rawValue) & Self.allDeviceBits
+            accumulatedBits |= bits
+            // All modifiers released after something was pressed -> commit chord.
+            if bits == 0 && accumulatedBits != 0 && accumulatedMouse == 0 {
+                let chord = accumulatedBits
+                finish(Hotkey(kind: .modifiers, modifierBits: chord,
+                              displayName: Hotkey.name(forModifierBits: chord)))
+            }
+        case .otherMouseDown:
+            let bit: UInt64 = 1 << UInt64(min(max(event.buttonNumber, 0), 63))
+            pressedMouse |= bit
+            accumulatedMouse |= bit
+        case .otherMouseUp:
+            let bit: UInt64 = 1 << UInt64(min(max(event.buttonNumber, 0), 63))
+            pressedMouse &= ~bit
+            // All mouse buttons released after something was pressed -> commit.
+            if pressedMouse == 0 && accumulatedMouse != 0 {
+                let chord = accumulatedMouse
+                finish(Hotkey(kind: .mouseButtons, mouseButtonMask: chord,
+                              displayName: Hotkey.name(forMouseMask: chord)))
+            }
+        default:
+            break
         }
     }
 
@@ -92,10 +122,12 @@ final class HotkeyRecorder: ObservableObject {
     }
 
     func cancel() {
-        if let monitor { NSEvent.removeMonitor(monitor) }
-        monitor = nil
+        for m in monitors { NSEvent.removeMonitor(m) }
+        monitors.removeAll()
         completion = nil
         accumulatedBits = 0
+        accumulatedMouse = 0
+        pressedMouse = 0
         if isCapturing {
             isCapturing = false
             NotificationCenter.default.post(name: .whispyEndHotkeyCapture, object: nil)

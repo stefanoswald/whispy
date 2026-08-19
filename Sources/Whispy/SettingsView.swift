@@ -56,6 +56,9 @@ private struct GeneralTab: View {
                         Text(b.displayName).tag(b)
                     }
                 }
+                Text("Works with keyboard keys, modifier chords, or extra mouse buttons (e.g. Logitech side buttons) — click Change…, then press the combination. For mouse buttons, Toggle behavior is usually more comfortable than holding.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
 
             Section("Dictation") {

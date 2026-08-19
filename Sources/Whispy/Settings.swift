@@ -3,17 +3,20 @@ import Combine
 
 // MARK: - Hotkey definition
 
-/// A configurable global hotkey. Two kinds:
+/// A configurable global hotkey. Three kinds:
 /// - `.modifiers`: a chord of physical modifier keys (e.g. Left ⌘ + Left ⌃),
 ///   matched via the device-dependent bits macOS sets in modifierFlags.
 /// - `.key`: a regular key (e.g. F19), optionally with standard modifiers.
+/// - `.mouseButtons`: a chord of extra mouse buttons (e.g. the side buttons
+///   on a Logitech mouse). Buttons 0/1 (left/right click) are never used.
 struct Hotkey: Codable, Equatable {
-    enum Kind: String, Codable { case modifiers, key }
+    enum Kind: String, Codable { case modifiers, key, mouseButtons }
 
     var kind: Kind
     var keyCode: UInt16 = 0          // used when kind == .key
     var modifierBits: UInt64 = 0     // device-dependent bits when kind == .modifiers
     var requiredFlags: UInt64 = 0    // standard modifier mask required when kind == .key
+    var mouseButtonMask: UInt64 = 0  // bit per button number when kind == .mouseButtons
     var displayName: String
 
     // Device-dependent modifier bits (NX_DEVICE... masks, stable across macOS).
@@ -33,6 +36,14 @@ struct Hotkey: Codable, Equatable {
         displayName: "Left ⌘ + Left ⌃"
     )
 
+    static func name(forMouseMask mask: UInt64) -> String {
+        var parts: [String] = []
+        for bit in 0..<64 where mask & (1 << UInt64(bit)) != 0 {
+            parts.append("Mouse \(bit + 1)")
+        }
+        return parts.isEmpty ? "None" : parts.joined(separator: " + ")
+    }
+
     static func name(forModifierBits bits: UInt64) -> String {
         var parts: [String] = []
         if bits & fnKey != 0 { parts.append("Fn") }
@@ -45,6 +56,22 @@ struct Hotkey: Codable, Equatable {
         if bits & leftCommand != 0 { parts.append("Left ⌘") }
         if bits & rightCommand != 0 { parts.append("Right ⌘") }
         return parts.isEmpty ? "None" : parts.joined(separator: " + ")
+    }
+}
+
+// Tolerant decoding in an extension (keeps the memberwise initializer):
+// settings saved by older Whispy versions lack newer fields like
+// mouseButtonMask and must not reset the user's hotkey.
+extension Hotkey {
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let d = Hotkey.defaultHotkey
+        kind = (try? c.decode(Kind.self, forKey: .kind)) ?? d.kind
+        keyCode = (try? c.decode(UInt16.self, forKey: .keyCode)) ?? 0
+        modifierBits = (try? c.decode(UInt64.self, forKey: .modifierBits)) ?? 0
+        requiredFlags = (try? c.decode(UInt64.self, forKey: .requiredFlags)) ?? 0
+        mouseButtonMask = (try? c.decode(UInt64.self, forKey: .mouseButtonMask)) ?? 0
+        displayName = (try? c.decode(String.self, forKey: .displayName)) ?? d.displayName
     }
 }
 
