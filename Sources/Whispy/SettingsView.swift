@@ -277,7 +277,7 @@ private struct HistoryTab: View {
                 Toggle("Save dictation history", isOn: $settings.s.historyEnabled)
                 Stepper("Keep at most \(settings.s.historyLimit) entries",
                         value: $settings.s.historyLimit, in: 50...5000, step: 50)
-                Text("History is stored only on this Mac, encrypted with a key held in your Keychain.")
+                Text("History is stored only on this Mac, AES-encrypted; the key never leaves your computer.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }

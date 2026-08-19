@@ -56,7 +56,7 @@ Settings > Vocabulary. Pre-seeded with your names and terms (Stefan Oswald, The 
 
 ### History
 
-Menu bar > History…: search, copy, re-insert, or re-run cleanup in another mode. Stored encrypted (AES-256, key in your Keychain) at `~/Library/Application Support/Whispy/`. Disable entirely in Settings > History.
+Menu bar > History…: search, copy, re-insert, or re-run cleanup in another mode. Stored AES-256-encrypted at `~/Library/Application Support/Whispy/` (key in an owner-only local file — the login keychain prompted for a password on every launch of a self-signed build). Disable entirely in Settings > History.
 
 ## Architecture
 

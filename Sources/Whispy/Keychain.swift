@@ -1,49 +1,25 @@
 import Foundation
-import Security
 import CryptoKit
 
-/// Minimal Keychain wrapper used to hold the AES key that encrypts dictation
-/// history on disk.
-enum Keychain {
-    private static let service = "com.stefanoswald.whispy"
-    // v2: the v1 item was created by an ad-hoc-signed build, so properly
-    // signed builds triggered keychain password prompts on every launch.
-    // A fresh item created by the stable-signed app is silently readable.
-    private static let account = "history-encryption-key-v2"
+/// File-based key for history encryption, with owner-only (0600) permissions.
+///
+/// Earlier versions kept this key in the login keychain, but macOS ties
+/// keychain access to the app's code hash — which changes on every rebuild of
+/// a self-signed app — so it asked for the login password at every launch.
+/// A local key file ends that permanently. FileVault already encrypts the
+/// disk at rest; the AES layer on top keeps history unreadable to other
+/// users and to anything that copies the history file alone.
+enum HistoryKey {
+    private static let url = SettingsStore.directory.appendingPathComponent("history.key")
 
-    static func historyKey() -> SymmetricKey {
-        if let existing = readKeyData() {
-            return SymmetricKey(data: existing)
+    static func load() -> SymmetricKey {
+        if let data = try? Data(contentsOf: url), data.count == 32 {
+            return SymmetricKey(data: data)
         }
         let key = SymmetricKey(size: .bits256)
         let data = key.withUnsafeBytes { Data($0) }
-        storeKeyData(data)
+        try? data.write(to: url, options: [.atomic])
+        try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
         return key
-    }
-
-    private static func readKeyData() -> Data? {
-        let query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
-            kSecAttrAccount as String: account,
-            kSecReturnData as String: true,
-            kSecMatchLimit as String: kSecMatchLimitOne
-        ]
-        var result: AnyObject?
-        let status = SecItemCopyMatching(query as CFDictionary, &result)
-        guard status == errSecSuccess, let data = result as? Data else { return nil }
-        return data
-    }
-
-    private static func storeKeyData(_ data: Data) {
-        let query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
-            kSecAttrAccount as String: account,
-            kSecValueData as String: data,
-            kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlock
-        ]
-        SecItemDelete(query as CFDictionary)
-        SecItemAdd(query as CFDictionary, nil)
     }
 }

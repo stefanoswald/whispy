@@ -18,6 +18,8 @@ final class HotkeyManager {
     private var monitors: [Any] = []
     private var isEngaged = false
     private var pressedMouseButtons: UInt64 = 0
+    private var eventTap: CFMachPort?
+    private var runLoopSource: CFRunLoopSource?
 
     init(hotkey: Hotkey) {
         self.hotkey = hotkey
@@ -25,6 +27,13 @@ final class HotkeyManager {
 
     func start() {
         stop()
+        // Mouse-button hotkeys use a CGEventTap so the buttons are SWALLOWED —
+        // they trigger Whispy and nothing else (no browser back/forward, no
+        // tab switching). Falls back to observe-only monitors if the tap
+        // can't be created (e.g. Accessibility not yet granted).
+        if hotkey.kind == .mouseButtons, startMouseTap() {
+            return
+        }
         let mask: NSEvent.EventTypeMask = [.flagsChanged, .keyDown, .keyUp, .otherMouseDown, .otherMouseUp]
         if let global = NSEvent.addGlobalMonitorForEvents(matching: mask, handler: { [weak self] event in
             self?.handle(event)
@@ -42,8 +51,69 @@ final class HotkeyManager {
     func stop() {
         for m in monitors { NSEvent.removeMonitor(m) }
         monitors.removeAll()
+        stopMouseTap()
         isEngaged = false
         pressedMouseButtons = 0
+    }
+
+    // MARK: - Mouse-button event tap (intercepts, doesn't just observe)
+
+    private func startMouseTap() -> Bool {
+        let mask: CGEventMask =
+            (CGEventMask(1) << CGEventMask(CGEventType.otherMouseDown.rawValue)) |
+            (CGEventMask(1) << CGEventMask(CGEventType.otherMouseUp.rawValue))
+        guard let tap = CGEvent.tapCreate(
+            tap: .cghidEventTap,
+            place: .headInsertEventTap,
+            options: .defaultTap,
+            eventsOfInterest: mask,
+            callback: { _, type, event, userInfo in
+                guard let userInfo else { return Unmanaged.passUnretained(event) }
+                let manager = Unmanaged<HotkeyManager>.fromOpaque(userInfo).takeUnretainedValue()
+                return manager.handleTapEvent(type: type, event: event)
+            },
+            userInfo: Unmanaged.passUnretained(self).toOpaque()
+        ) else {
+            return false
+        }
+        eventTap = tap
+        let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0)
+        runLoopSource = source
+        CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
+        CGEvent.tapEnable(tap: tap, enable: true)
+        return true
+    }
+
+    private func stopMouseTap() {
+        if let runLoopSource {
+            CFRunLoopRemoveSource(CFRunLoopGetMain(), runLoopSource, .commonModes)
+        }
+        if let eventTap {
+            CGEvent.tapEnable(tap: eventTap, enable: false)
+            CFMachPortInvalidate(eventTap)
+        }
+        runLoopSource = nil
+        eventTap = nil
+    }
+
+    private func handleTapEvent(type: CGEventType, event: CGEvent) -> Unmanaged<CGEvent>? {
+        // The system disables taps that stall; re-enable and pass through.
+        if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
+            if let eventTap { CGEvent.tapEnable(tap: eventTap, enable: true) }
+            return Unmanaged.passUnretained(event)
+        }
+        let button = event.getIntegerValueField(.mouseEventButtonNumber)
+        let bit: UInt64 = 1 << UInt64(min(max(button, 0), 63))
+        guard bit & hotkey.mouseButtonMask != 0 else {
+            return Unmanaged.passUnretained(event) // not ours — pass through
+        }
+        if type == .otherMouseDown {
+            pressedMouseButtons |= bit
+        } else if type == .otherMouseUp {
+            pressedMouseButtons &= ~bit
+        }
+        transition(to: (pressedMouseButtons & hotkey.mouseButtonMask) == hotkey.mouseButtonMask)
+        return nil // swallow: this button belongs to Whispy
     }
 
     private func handle(_ event: NSEvent) {

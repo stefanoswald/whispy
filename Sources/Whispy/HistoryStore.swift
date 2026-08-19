@@ -20,13 +20,13 @@ struct HistoryEntry: Codable, Identifiable, Equatable {
     }
 }
 
-/// Local dictation history, AES-GCM encrypted on disk with a key held in the
-/// Keychain. Disable entirely in Settings > History for maximum privacy.
+/// Local dictation history, AES-GCM encrypted on disk with a locally stored
+/// key (see HistoryKey). Disable in Settings > History for maximum privacy.
 final class HistoryStore: ObservableObject {
     @Published private(set) var entries: [HistoryEntry] = []
 
     private let fileURL = SettingsStore.directory.appendingPathComponent("history.enc")
-    private let key = Keychain.historyKey()
+    private let key = HistoryKey.load()
     private let queue = DispatchQueue(label: "com.stefanoswald.whispy.history")
 
     init() {
