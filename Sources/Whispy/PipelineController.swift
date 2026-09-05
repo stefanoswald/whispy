@@ -172,7 +172,7 @@ final class PipelineController: ObservableObject {
                     vocabulary: settings.s.vocabulary,
                     extraInstruction: parsed.extraInstruction
                 ) {
-                    cleaned = Vocabulary.correct(better, vocabulary: settings.s.vocabulary)
+                    cleaned = Vocabulary.correct(better, vocabulary: settings.s.vocabulary, corrections: settings.s.corrections)
                 }
             }
             guard !cleaned.isEmpty else {
@@ -216,8 +216,15 @@ final class PipelineController: ObservableObject {
         }
     }
 
+    /// Vocabulary list handed to Whisper as a spelling prompt.
+    private var vocabularyPrompt: String {
+        let terms = settings.s.vocabulary.map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        return terms.isEmpty ? "" : "Vocabulary: " + terms.joined(separator: ", ") + "."
+    }
+
     private func transcribe(samples: [Float], audioURL: URL) async throws -> String {
         let primary = try await engine()
+        (primary as? WhisperEngine)?.vocabularyPrompt = vocabularyPrompt
         do {
             return try await primary.transcribe(
                 samples: samples,
@@ -228,6 +235,7 @@ final class PipelineController: ObservableObject {
             // If the Apple engine fails (e.g. assets missing), try Whisper once.
             if settings.s.engine == .apple {
                 let fallback = try await whisperFallback()
+                fallback.vocabularyPrompt = vocabularyPrompt
                 return try await fallback.transcribe(
                     samples: samples,
                     audioFileURL: audioURL,
@@ -283,6 +291,33 @@ final class PipelineController: ObservableObject {
         lastInsertedAt = nil
     }
 
+    // MARK: - Calibration (driven by CalibrationView)
+
+    func beginCalibrationRecording() throws {
+        guard state == .idle else {
+            throw WhispyError(message: "Whispy is busy — try again in a moment.")
+        }
+        try recorder.start(deviceUID: settings.s.micDeviceUID)
+        setState(.recording)
+    }
+
+    func endCalibrationRecording() -> [Float] {
+        let samples = recorder.stop()
+        setState(.processing)
+        return samples
+    }
+
+    /// Raw engine transcript (no cleanup) — calibration needs to see the
+    /// engine's actual mistakes.
+    func transcribeRaw(samples: [Float]) async throws -> String {
+        defer { setState(.idle) }
+        let audioURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("whispy-calibration-\(UUID().uuidString).wav")
+        try AudioRecorder.writeWAV(samples: samples, to: audioURL)
+        defer { try? FileManager.default.removeItem(at: audioURL) }
+        return try await transcribe(samples: samples, audioURL: audioURL)
+    }
+
     // MARK: - Re-clean from history
 
     func reclean(entry: HistoryEntry, as mode: WritingMode) async -> String {
@@ -294,7 +329,7 @@ final class PipelineController: ObservableObject {
                 vocabulary: settings.s.vocabulary,
                 extraInstruction: nil
             ) {
-                cleaned = Vocabulary.correct(better, vocabulary: settings.s.vocabulary)
+                cleaned = Vocabulary.correct(better, vocabulary: settings.s.vocabulary, corrections: settings.s.corrections)
             }
         }
         return cleaned

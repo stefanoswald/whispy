@@ -11,7 +11,7 @@ enum TextCleaner {
         if mode == .raw {
             // Minimal: whitespace + vocabulary only.
             text = normalizeWhitespace(text, preserveNewlines: true)
-            return Vocabulary.correct(text, vocabulary: settings.vocabulary)
+            return Vocabulary.correct(text, vocabulary: settings.vocabulary, corrections: settings.corrections)
         }
 
         if settings.removeFillers {
@@ -32,7 +32,7 @@ enum TextCleaner {
             }
         }
 
-        return Vocabulary.correct(text, vocabulary: settings.vocabulary)
+        return Vocabulary.correct(text, vocabulary: settings.vocabulary, corrections: settings.corrections)
     }
 
     // MARK: - Fillers
@@ -191,45 +191,107 @@ enum TextCleaner {
 /// "fable 5" -> "Fable 5". Matching is case-insensitive and tolerant of
 /// spaces/hyphens between the term's word parts.
 enum Vocabulary {
-    static func correct(_ input: String, vocabulary: [String]) -> String {
+    /// Applies learned corrections (heard -> meant) first, then canonical
+    /// spelling/casing for every vocabulary term.
+    static func correct(_ input: String, vocabulary: [String], corrections: [Correction] = []) -> String {
         var text = input
+        for correction in corrections {
+            let heard = correction.heard.trimmingCharacters(in: .whitespaces)
+            let replacement = correction.replacement.trimmingCharacters(in: .whitespaces)
+            guard !heard.isEmpty, !replacement.isEmpty else { continue }
+            text = replace(term: heard, with: replacement, in: text)
+        }
         for term in vocabulary {
             let trimmed = term.trimmingCharacters(in: .whitespaces)
             guard !trimmed.isEmpty else { continue }
-            let parts = wordParts(of: trimmed)
-            guard !parts.isEmpty else { continue }
-            let pattern = "\\b" + parts.map { NSRegularExpression.escapedPattern(for: $0) }
-                .joined(separator: "[\\s\\-]*") + "\\b"
-            guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) else { continue }
-            let range = NSRange(text.startIndex..., in: text)
-            text = regex.stringByReplacingMatches(
-                in: text, options: [], range: range,
-                withTemplate: NSRegularExpression.escapedTemplate(for: trimmed)
-            )
+            text = replace(term: trimmed, with: trimmed, in: text)
         }
         return text
     }
 
+    /// Replaces every spoken variant of `term` with `replacement`. Word parts
+    /// may be separated by spaces/hyphens/nothing, and number words match
+    /// digits both ways — so the vocabulary entry "ElevenLabs" catches
+    /// "11 labs", "eleven labs", and "Eleven-Labs".
+    private static func replace(term: String, with replacement: String, in text: String) -> String {
+        let parts = wordParts(of: term)
+        guard !parts.isEmpty else { return text }
+        let pattern = "\\b" + parts.map(alternation(for:)).joined(separator: "[\\s\\-]*") + "\\b"
+        guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) else { return text }
+        let range = NSRange(text.startIndex..., in: text)
+        return regex.stringByReplacingMatches(
+            in: text, options: [], range: range,
+            withTemplate: NSRegularExpression.escapedTemplate(for: replacement)
+        )
+    }
+
+    /// Regex alternation for one word part: the word itself plus its
+    /// number-word/digit twin when it has one.
+    private static func alternation(for part: String) -> String {
+        let escaped = NSRegularExpression.escapedPattern(for: part)
+        let lower = part.lowercased()
+        if let digits = NumberWords.wordToDigits[lower] {
+            return "(?:\(escaped)|\(digits))"
+        }
+        if let word = NumberWords.digitsToWord[lower] {
+            return "(?:\(escaped)|\(word))"
+        }
+        return escaped
+    }
+
     /// Splits a term into word parts: whitespace/hyphen separated, plus
-    /// camel-case boundaries ("MagicTrickGuy" -> Magic, Trick, Guy).
-    private static func wordParts(of term: String) -> [String] {
+    /// camel-case boundaries ("MagicTrickGuy" -> Magic, Trick, Guy) and
+    /// letter/digit boundaries ("Fable5" -> Fable, 5).
+    static func wordParts(of term: String) -> [String] {
         var parts: [String] = []
         for chunk in term.split(whereSeparator: { $0 == " " || $0 == "-" }) {
             var current = ""
             var previous: Character? = nil
             for ch in chunk {
-                if let prev = previous,
-                   ch.isUppercase,
-                   (prev.isLowercase || prev.isNumber) {
-                    if !current.isEmpty { parts.append(current) }
-                    current = String(ch)
-                } else {
-                    current.append(ch)
+                var boundary = false
+                if let prev = previous {
+                    if ch.isUppercase, (prev.isLowercase || prev.isNumber) { boundary = true }
+                    if ch.isNumber != prev.isNumber { boundary = true }
                 }
+                if boundary, !current.isEmpty {
+                    parts.append(current)
+                    current = ""
+                }
+                current.append(ch)
                 previous = ch
             }
             if !current.isEmpty { parts.append(current) }
         }
         return parts
+    }
+
+}
+
+// MARK: - Number words
+
+/// Speech engines write "eleven" as "11" (and occasionally the reverse).
+/// Used by vocabulary matching and calibration so both forms are equivalent.
+enum NumberWords {
+    static let wordToDigits: [String: String] = [
+        "zero": "0", "one": "1", "two": "2", "three": "3", "four": "4",
+        "five": "5", "six": "6", "seven": "7", "eight": "8", "nine": "9",
+        "ten": "10", "eleven": "11", "twelve": "12", "thirteen": "13",
+        "fourteen": "14", "fifteen": "15", "sixteen": "16", "seventeen": "17",
+        "eighteen": "18", "nineteen": "19", "twenty": "20", "thirty": "30",
+        "forty": "40", "fifty": "50", "sixty": "60", "seventy": "70",
+        "eighty": "80", "ninety": "90", "hundred": "100", "thousand": "1000"
+    ]
+
+    static let digitsToWord: [String: String] = {
+        var map: [String: String] = [:]
+        for (word, digits) in wordToDigits where map[digits] == nil { map[digits] = word }
+        return map
+    }()
+
+    /// Rewrites standalone number words in `text` as digits (lowercase input).
+    static func digitize(_ text: String) -> String {
+        text.split(separator: " ").map { token in
+            wordToDigits[String(token)] ?? String(token)
+        }.joined(separator: " ")
     }
 }

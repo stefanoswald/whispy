@@ -7,6 +7,7 @@ import ServiceManagement
 extension Notification.Name {
     static let whispyBeginHotkeyCapture = Notification.Name("WhispyBeginHotkeyCapture")
     static let whispyEndHotkeyCapture = Notification.Name("WhispyEndHotkeyCapture")
+    static let whispyOpenCalibration = Notification.Name("WhispyOpenCalibration")
 }
 
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
@@ -20,6 +21,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var statusItem: NSStatusItem!
     private var settingsWindow: NSWindow?
     private var historyWindow: NSWindow?
+    private var calibrationWindow: NSWindow?
     private var cancellables: Set<AnyCancellable> = []
     private var lastEngineKey = ""
 
@@ -118,6 +120,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         NotificationCenter.default.addObserver(forName: .whispyEndHotkeyCapture, object: nil, queue: .main) { [weak self] _ in
             self?.hotkeyManager.start()
+        }
+        NotificationCenter.default.addObserver(forName: .whispyOpenCalibration, object: nil, queue: .main) { [weak self] _ in
+            self?.openCalibration()
         }
     }
 
@@ -239,6 +244,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         NSApp.activate(ignoringOtherApps: true)
         settingsWindow?.makeKeyAndOrderFront(nil)
+    }
+
+    @objc func openCalibration() {
+        if calibrationWindow == nil {
+            let view = CalibrationView()
+                .environmentObject(settings)
+                .environmentObject(pipeline)
+            let window = NSWindow(contentViewController: NSHostingController(rootView: view))
+            window.title = "Whispy Voice Calibration"
+            window.styleMask = [.titled, .closable]
+            window.isReleasedWhenClosed = false
+            window.setContentSize(NSSize(width: 620, height: 640))
+            window.center()
+            calibrationWindow = window
+        }
+        NSApp.activate(ignoringOtherApps: true)
+        calibrationWindow?.makeKeyAndOrderFront(nil)
     }
 
     @objc func openHistory() {

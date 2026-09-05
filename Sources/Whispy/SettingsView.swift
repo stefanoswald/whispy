@@ -38,6 +38,8 @@ private final class CleanupTabModel: ObservableObject {
 
 private final class VocabularyTabModel: ObservableObject {
     @Published var newTerm = ""
+    @Published var newHeard = ""
+    @Published var newReplacement = ""
 }
 
 // MARK: - General
@@ -220,8 +222,8 @@ private struct VocabularyTab: View {
     @StateObject private var model = VocabularyTabModel()
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("Words and phrases Whispy should recognize and spell exactly — names, brands, magic terms, app names. Matching is case-insensitive (\"magic trick guy\" becomes \"MagicTrickGuy\").")
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Words Whispy should spell exactly — names, brands, magic terms, apps. Case-insensitive, and number words match digits (\"ElevenLabs\" catches \"11 labs\").")
                 .font(.caption)
                 .foregroundStyle(.secondary)
 
@@ -230,6 +232,9 @@ private struct VocabularyTab: View {
                     .onSubmit(addTerm)
                 Button("Add", action: addTerm)
                     .disabled(model.newTerm.trimmingCharacters(in: .whitespaces).isEmpty)
+                Button("Calibrate my voice…") {
+                    NotificationCenter.default.post(name: .whispyOpenCalibration, object: nil)
+                }
             }
 
             List {
@@ -246,6 +251,37 @@ private struct VocabularyTab: View {
                     }
                 }
             }
+            .frame(minHeight: 120)
+
+            Text("Corrections — what Whispy hears → what you meant. Calibration fills this in automatically; you can also add your own.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            HStack {
+                TextField("Heard as… (e.g. 11 labs)", text: $model.newHeard)
+                Image(systemName: "arrow.right").foregroundStyle(.secondary)
+                TextField("Meant… (e.g. ElevenLabs)", text: $model.newReplacement)
+                    .onSubmit(addCorrection)
+                Button("Add", action: addCorrection)
+                    .disabled(model.newHeard.trimmingCharacters(in: .whitespaces).isEmpty
+                              || model.newReplacement.trimmingCharacters(in: .whitespaces).isEmpty)
+            }
+            List {
+                ForEach(settings.s.corrections) { correction in
+                    HStack {
+                        Text(correction.heard).foregroundStyle(.secondary)
+                        Image(systemName: "arrow.right").foregroundStyle(.secondary)
+                        Text(correction.replacement)
+                        Spacer()
+                        Button {
+                            settings.s.corrections.removeAll { $0.id == correction.id }
+                        } label: {
+                            Image(systemName: "trash")
+                        }
+                        .buttonStyle(.borderless)
+                    }
+                }
+            }
+            .frame(minHeight: 90)
 
             HStack {
                 Spacer()
@@ -262,6 +298,15 @@ private struct VocabularyTab: View {
         guard !term.isEmpty, !settings.s.vocabulary.contains(term) else { return }
         settings.s.vocabulary.insert(term, at: 0)
         model.newTerm = ""
+    }
+
+    private func addCorrection() {
+        let heard = model.newHeard.trimmingCharacters(in: .whitespaces)
+        let meant = model.newReplacement.trimmingCharacters(in: .whitespaces)
+        guard !heard.isEmpty, !meant.isEmpty else { return }
+        settings.s.corrections.append(Correction(heard: heard, replacement: meant))
+        model.newHeard = ""
+        model.newReplacement = ""
     }
 }
 

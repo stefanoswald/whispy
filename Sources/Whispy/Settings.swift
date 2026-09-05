@@ -107,6 +107,17 @@ enum CleanupEngineChoice: String, Codable, CaseIterable {
     }
 }
 
+// MARK: - Corrections
+
+/// A learned mishearing: when the transcript contains `heard`, replace it
+/// with `replacement`. Matching is case-insensitive and tolerant of
+/// spaces/hyphens and number words vs digits ("11 labs" == "eleven labs").
+struct Correction: Codable, Equatable, Identifiable {
+    var id: UUID = UUID()
+    var heard: String
+    var replacement: String
+}
+
 // MARK: - Settings model
 
 struct WhispySettings: Codable {
@@ -141,6 +152,7 @@ struct WhispySettings: Codable {
     var micDeviceUID: String? = nil          // nil = system default
 
     var vocabulary: [String] = WhispySettings.defaultVocabulary
+    var corrections: [Correction] = []
 
     static let defaultVocabulary: [String] = [
         "Stefan Oswald",
@@ -149,6 +161,7 @@ struct WhispySettings: Codable {
         "Oscorp",
         "Energy for Energy",
         "Fable 5",
+        "ElevenLabs",
         "Hermes",
         "OpenClaw",
         "Codex",
@@ -195,6 +208,7 @@ struct WhispySettings: Codable {
         offlineOnly = c.value(.offlineOnly, d.offlineOnly)
         micDeviceUID = (try? c.decodeIfPresent(String.self, forKey: .micDeviceUID)) ?? nil
         vocabulary = c.value(.vocabulary, d.vocabulary)
+        corrections = c.value(.corrections, d.corrections)
     }
 }
 
