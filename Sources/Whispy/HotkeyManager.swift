@@ -20,6 +20,7 @@ final class HotkeyManager {
     private var pressedMouseButtons: UInt64 = 0
     private var eventTap: CFMachPort?
     private var runLoopSource: CFRunLoopSource?
+    private var tapUpgradeTimer: Timer?
 
     init(hotkey: Hotkey) {
         self.hotkey = hotkey
@@ -30,9 +31,11 @@ final class HotkeyManager {
         // Mouse-button hotkeys use a CGEventTap so the buttons are SWALLOWED —
         // they trigger Whispy and nothing else (no browser back/forward, no
         // tab switching). Falls back to observe-only monitors if the tap
-        // can't be created (e.g. Accessibility not yet granted).
-        if hotkey.kind == .mouseButtons, startMouseTap() {
-            return
+        // can't be created (e.g. Accessibility not yet granted), and keeps
+        // checking so the tap takes over once permission arrives.
+        if hotkey.kind == .mouseButtons {
+            if TextInserter.accessibilityGranted, startMouseTap() { return }
+            scheduleTapUpgrade()
         }
         let mask: NSEvent.EventTypeMask = [.flagsChanged, .keyDown, .keyUp, .otherMouseDown, .otherMouseUp]
         if let global = NSEvent.addGlobalMonitorForEvents(matching: mask, handler: { [weak self] event in
@@ -51,12 +54,28 @@ final class HotkeyManager {
     func stop() {
         for m in monitors { NSEvent.removeMonitor(m) }
         monitors.removeAll()
+        tapUpgradeTimer?.invalidate()
+        tapUpgradeTimer = nil
         stopMouseTap()
         isEngaged = false
         pressedMouseButtons = 0
     }
 
     // MARK: - Mouse-button event tap (intercepts, doesn't just observe)
+
+    /// Without this, a launch before the Accessibility grant stays
+    /// observe-only until a relaunch: pasting works, but every click also
+    /// reaches the app underneath (e.g. as back/forward).
+    private func scheduleTapUpgrade() {
+        let timer = Timer(timeInterval: 2, repeats: true) { [weak self] _ in
+            guard let self, TextInserter.accessibilityGranted else { return }
+            // Never switch mid-press: the button-up would be lost.
+            guard !self.isEngaged, self.pressedMouseButtons == 0 else { return }
+            self.start()
+        }
+        tapUpgradeTimer = timer
+        RunLoop.main.add(timer, forMode: .common)
+    }
 
     private func startMouseTap() -> Bool {
         let mask: CGEventMask =

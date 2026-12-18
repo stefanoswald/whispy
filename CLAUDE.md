@@ -34,6 +34,12 @@ This is almost always macOS permissions, not the code. A changed signature silen
 
 The "Couldn't paste" notice shows only when `AXIsProcessTrusted()` is false, so it always means this permission. Before replacing the installed copy, compare signatures with `codesign -dvv`. If they differ, warn Stefan that the permission will need a reset.
 
+## If the mouse button also does something in other apps
+Whispy blocks the button with a CGEventTap. Without Accessibility permission it can only listen, so the click also reaches the app underneath (Claude seemed to jump to its Settings page). Since Dec 18, 2026, `HotkeyManager` checks every 2 seconds and turns the block on once permission arrives. If it happens again, check `CGGetEventTapList` for an enabled tap owned by Whispy, then relaunch Whispy.
+
+## If the build hangs at signing
+`codesign` may be waiting on a macOS password window for the signing key. Stefan has to approve it himself.
+
 ## Status
 - Last change (Sep 5, 2026): corrections table, number-word matching ("11 labs" to ElevenLabs), Whisper prompt priming, and the Voice Calibration window. Built with no errors and installed on Dec 18, 2026, signed with "Whispy Local Signing". Stefan confirmed pasting works. The Voice Calibration window has not been tested yet.
 - Custom vocabulary is seeded with Stefan's names and terms: Stefan Oswald, The Magic Mansion, MagicTrickGuy, Oscorp, Energy for Energy, Fable 5, Hermes, OpenClaw, Codex, Top Hat, Lygia, and magic words like sleight of hand, double lift and mentalism.
