@@ -30,9 +30,12 @@ This is almost always macOS permissions, not the code. A changed signature silen
 1. Look for the warning item in Whispy's menu or the launch alert.
 2. In System Settings > Privacy & Security > Accessibility, remove Whispy, add it back, then relaunch.
 3. Make sure only one copy exists, in `/Applications`.
+4. Turning the switch off and on is not enough. On Dec 18, 2026 that did not help, and a reset did. With Stefan's OK, quit Whispy, run `tccutil reset Accessibility com.stefanoswald.whispy`, and open it again. Stefan then turns the switch on and relaunches once more.
+
+The "Couldn't paste" notice shows only when `AXIsProcessTrusted()` is false, so it always means this permission. Before replacing the installed copy, compare signatures with `codesign -dvv`. If they differ, warn Stefan that the permission will need a reset.
 
 ## Status
-- Last change (Sep 5, 2026): corrections table, number-word matching ("11 labs" to ElevenLabs), Whisper prompt priming, and the Voice Calibration window. The Mac build after this change may not have been checked. A good first task is to run `./build.sh` and fix any errors.
+- Last change (Sep 5, 2026): corrections table, number-word matching ("11 labs" to ElevenLabs), Whisper prompt priming, and the Voice Calibration window. Built with no errors and installed on Dec 18, 2026, signed with "Whispy Local Signing". Stefan confirmed pasting works. The Voice Calibration window has not been tested yet.
 - Custom vocabulary is seeded with Stefan's names and terms: Stefan Oswald, The Magic Mansion, MagicTrickGuy, Oscorp, Energy for Energy, Fable 5, Hermes, OpenClaw, Codex, Top Hat, Lygia, and magic words like sleight of hand, double lift and mentalism.
 - The repo is public on GitHub. Never commit dictation history, keys or private vocabulary.
 - Windows port: a separate repo, `stefanoswald/whispy-windows` (C#, .NET 8, WinForms, Whisper.net). Stefan builds it with `build.bat` on his Windows PC. Android comes later as a voice keyboard. The iPhone version was skipped because iOS keyboards can't use the mic.
